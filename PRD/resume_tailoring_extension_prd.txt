@@ -1,0 +1,219 @@
+PRODUCT REQUIREMENTS DOCUMENT (PRD)
+Resume Tailor Chrome Extension (MVP)
+
+--------------------------------------------------
+1. PRODUCT OVERVIEW
+--------------------------------------------------
+A Chrome extension that helps users tailor their resume to a job description directly from a job page using LLM-powered scoring and rewriting.
+
+Core Value:
+- Reduce manual resume tweaking
+- Improve job relevance and ATS match
+- Generate ready-to-use PDF resumes instantly
+
+--------------------------------------------------
+2. TARGET USER
+--------------------------------------------------
+- Software engineers / job seekers
+- Users applying to multiple jobs and customizing resumes frequently
+
+--------------------------------------------------
+3. MVP SCOPE
+--------------------------------------------------
+Focus on 4 core features only without overengineering.
+
+Confirmed decisions (aligned with build plan):
+- PDF: pdfLaTeX via TeX Live inside a Docker image; product-owned HTTP service exposing POST /generate-pdf only. The extension does not run pdflatex in the browser (not technically viable for full TeX Live).
+- LLM: OpenAI API from the extension service worker only; user-supplied API key (e.g. options page). Job detect / score / tailor / LaTeX generation are in-extension calls, not separate HTTP microservices for MVP.
+- CloudConvert: not used. Third-party compile APIs (e.g. DynamicDocs) and “Open in Overleaf” flows: out of scope for MVP; revisit in Phase 2+ only if we want zero self-hosted PDF service.
+- Local PDF without Docker: optional future path (e.g. Native Messaging + user-installed TeX); not MVP.
+
+--------------------------------------------------
+4. FEATURES
+--------------------------------------------------
+
+Feature 1: User Profile & Base Resume Storage
+- Upload base resume (PDF/text/LaTeX)
+- Optional structured inputs: projects, experience, skills
+- Store locally using chrome.storage.local
+- Auto-load profile for returning users
+
+Feature 2: Job Description Detection
+- Parse DOM → convert to text/markdown
+- LLM classifies if page contains job description
+- UI indicator:
+  - Green = Job detected
+  - Grey = Not detected
+
+Feature 3: Custom Rules Upload
+- Upload .md or .txt rules file
+- Stored locally
+- Used during scoring and tailoring
+
+Feature 4: Resume Scoring + Tailoring (Hero Feature)
+- Score resume against job description
+- Tailor resume using LLM
+- Generate LaTeX → convert to PDF (see PDF backend below)
+- Preview and download
+
+--------------------------------------------------
+5. SYSTEM FLOW
+--------------------------------------------------
+
+Step 1: Score Resume
+- Input: Resume + Job Description + Rules
+- Output:
+  - Score
+  - Missing keywords
+  - Suggestions
+
+Step 2: Tailor Resume
+- Triggered via button
+- LLM rewrites content
+
+Step 3: Generate LaTeX
+- Convert structured content into LaTeX
+
+Step 4: Generate PDF
+- Extension sends LaTeX to PDF backend (HTTP)
+- Backend compiles with pdfLaTeX (TeX Live) in an isolated environment (recommended: Docker)
+- Backend returns PDF bytes (or error with sanitized compile log)
+
+Step 5: Preview & Download
+- Show PDF in extension
+- Allow download
+
+--------------------------------------------------
+6. ARCHITECTURE
+--------------------------------------------------
+- Chrome Extension:
+  - Content Script (DOM parsing)
+  - Background Script (orchestration)
+  - Popup UI (React-based)
+
+- LLM Layer:
+  - JD Detector
+  - Resume Scorer
+  - Resume Tailor
+  - LaTeX Generator
+
+- Storage:
+  - chrome.storage.local
+
+- PDF Backend (required for MVP):
+  - Small HTTP service owned by the product (not the public “Open in Overleaf” flow)
+  - Runs pdfLaTeX (from TeX Live or equivalent) with non-interactive flags
+  - Optional later: XeLaTeX / LuaLaTeX if templates need fontspec/OpenType features
+
+--------------------------------------------------
+7. APIs
+--------------------------------------------------
+
+Extension (OpenAI, in-process in service worker for MVP):
+- Job detection, scoring, tailoring, LaTeX generation via OpenAI with structured JSON outputs
+
+PDF Backend (HTTP only for compile):
+- POST /generate-pdf
+  - Request body: e.g. { "latex": string, "mainFileName"?: string, "engine"?: "pdflatex" | "xelatex" | "lualatex" }
+  - Response: application/pdf on success; JSON error with safe message and optional truncated log on failure
+
+Note: PRD originally listed POST /detect-jd, /score, /tailor as separate HTTP APIs. For MVP those steps run inside the extension via OpenAI; only PDF compilation is an HTTP service.
+
+--------------------------------------------------
+8. UX FLOW
+--------------------------------------------------
+1. User opens job page
+2. Extension detects job description
+3. User clicks "Score Resume"
+4. Views score and suggestions
+5. Clicks "Tailor Resume"
+6. Views PDF preview
+7. Downloads resume
+
+--------------------------------------------------
+9. CONSTRAINTS (MVP)
+--------------------------------------------------
+- No authentication
+- No cloud sync
+- No version history
+- Single resume only
+- PDF generation depends on deployable pdfLaTeX backend (containerized recommended); not via third-party “snippet open” APIs unless product explicitly adopts one later
+
+--------------------------------------------------
+10. SUCCESS METRICS
+--------------------------------------------------
+- Tailoring time < 30 seconds
+- Accurate job detection rate
+- Completion rate (detect → download)
+
+--------------------------------------------------
+11. FUTURE ITERATIONS
+--------------------------------------------------
+
+Phase 2:
+- ATS keyword optimization
+- Multiple resume versions
+- Optional: hosted LaTeX→PDF (e.g. DynamicDocs) or Native Messaging + local TeX as alternatives to Docker pdfLaTeX (CloudConvert not planned)
+
+Phase 3:
+- Job tracking dashboard
+- Cloud sync
+
+Phase 4:
+- Multi-agent system
+- DAG-based resume transformation pipeline
+
+--------------------------------------------------
+12. TECH STACK
+--------------------------------------------------
+
+Extension:
+- WXT (Manifest V3)
+- React (popup / options)
+- Vite (via WXT)
+- TypeScript
+- npm
+- Tailwind CSS (UI; can be phased)
+- @types/chrome
+
+LLM:
+- OpenAI API (structured outputs + validation)
+
+PDF Backend:
+- Node (or similar) HTTP service
+- Docker image with TeX Live (or minimal TeX install): pdfLaTeX as default compiler
+- latexmk or multi-pass pdflatex where bibliographies / cross-refs require it
+
+--------------------------------------------------
+13. IMPLEMENTATION PLAN (MVP)
+--------------------------------------------------
+Order of work; minimal UI until pipeline is sound.
+
+1. Foundation
+   - Dependencies: openai, zod, vitest; wxt permissions (storage, scripting, activeTab)
+   - Folders: types/, storage/, domain/, services/, prompts/, lib/
+
+2. Storage and messaging
+   - Versioned chrome.storage schema; typed get/set with validation on read
+   - Discriminated-union messages; background as single orchestration router
+
+3. Content extraction
+   - Injectable content script: normalize visible text; no LLM in content script
+
+4. OpenAI pipeline
+   - services/openaiClient (API key from options/storage)
+   - prompts/ placeholders per task (detect, score, tailor, latex)
+   - domain steps: parse → detect → score → tailor → latex; Zod at every LLM boundary
+
+5. PDF backend
+   - server/ POST /generate-pdf: write LaTeX to temp dir, run pdflatex -interaction=nonstopmode (or latexmk), return PDF; Dockerfile with TeX Live; size/time limits; sandbox assumptions documented
+   - Extension services/pdfApi: base URL from options, timeouts, typed errors
+
+6. Minimal UI
+   - Options: OpenAI key, PDF service base URL
+   - Popup: file/uploads, job status, Score / Tailor / Generate PDF, iframe or blob preview, download
+
+7. Tests
+   - Vitest: validators, parsers, pure domain helpers, PDF client error mapping
+
+Definition of done: end-to-end detect → score → tailor → LaTeX → PDF in extension using Docker-hosted pdfLaTeX service; no secrets in repo; graceful failures on restricted tabs or compile errors.
