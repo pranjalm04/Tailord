@@ -1,0 +1,52 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  font-family: system-ui, sans-serif;
+  margin: 0;
+  padding: 1.25rem;
+  max-width: 40rem;
+  color: #1a1a1a;
+  background: #fafafa;
+}
+h1 {
+  font-size: 1.25rem;
+  margin: 0 0 1rem;
+}
+label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-top: 0.75rem;
+}
+input {
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+p.hint {
+  font-size: 0.8rem;
+  color: #555;
+  margin: 0.25rem 0 0;
+}
+button {
+  margin-top: 1rem;
+  padding: 0.5rem 1rem;
+  border-radius: 4px;
+  border: 1px solid #333;
+  background: #222;
+  color: #fff;
+  cursor: pointer;
+}
+.status {
+  margin-top: 0.75rem;
+  font-size: 0.9rem;
+}
+.status.ok {
+  color: #0d6d32;
+}
+.status.err {
+  color: #b00020;
+}
